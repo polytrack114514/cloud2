@@ -236,6 +236,10 @@
     .frow { flex-wrap: wrap; }
     .info { flex: 1 1 100%; order: -1; }
     .actions { width: 100%; justify-content: flex-start; }
+    .drop { padding: 32px 14px; }
+    .drop-main { font-size: 15px; }
+    #btnPick, #btnPickDir { flex: 1 1 auto; min-height: 40px; }
+    .toolbar .stat { flex: 1 1 100%; }
   }
 </style>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"e85a085a928e4bc18fa59893c0151dbc"}'></script>
@@ -285,7 +289,7 @@
         <path d="M12 16V5m0 0L8 9m4-4l4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
       </svg>
       <div class="drop-main">点击选择文件，或把文件拖到这里</div>
-      <div class="drop-sub">自动按 8MB 分片上传，支持 100MB 以上甚至数 GB 的单文件</div>
+      <div class="drop-sub">自动选择分片大小（5–32MB），支持 100MB 以上甚至数 GB 的单文件</div>
       <input type="file" id="fileInput" multiple hidden />
       <input type="file" id="dirInput" webkitdirectory directory multiple hidden />
     </div>
@@ -358,8 +362,21 @@
   var PASS_KEY = 'c2_pass';
   var SORT_KEY = 'c2_sort';
   var THEME_KEY = 'c2_theme';
-  var PART_SIZE = 8 * 1024 * 1024;
   var CONCURRENCY = 2;
+
+  /** 按文件大小与网络状况自适应选择分片大小（5–32MB），并保证分片数不超过 10000 */
+  function pickPartSize(size) {
+    var mb = 1048576;
+    var part;
+    if (size <= 16 * mb) part = 5 * mb;
+    else if (size <= 256 * mb) part = 8 * mb;
+    else if (size <= 1024 * mb) part = 16 * mb;
+    else part = 32 * mb;
+    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && /^(slow-)?2g$/.test(conn.effectiveType || '')) part = Math.max(5 * mb, part / 2);
+    while (size / part > 10000) part *= 2;
+    return part;
+  }
 
   var worker = localStorage.getItem(WORKER_KEY) || 'https://file-cloud-2.pages.dev';
   var pass = localStorage.getItem(PASS_KEY) || '';
@@ -583,7 +600,17 @@
     if (quotaLoaded) return;
     quotaLoaded = true;
     api('/stats').then(function (j) {
-      $('quotaStat').textContent = '共 ' + j.count + ' 个文件 · ' + fmtSize(j.bytes);
+      var txt = '共 ' + j.count + ' 个文件 · ' + fmtSize(j.bytes);
+      if (j.parts != null) txt += ' · ' + j.parts + ' 个分片';
+      var shards = j.shards || [];
+      if (shards.length) {
+        var last = shards[shards.length - 1];
+        txt += ' · 存储桶 ' + shards.length + ' 个（最新 ' + last.used + '/' + last.limit + '）';
+        $('quotaStat').title = shards.map(function (s) {
+          return s.tag + '：' + s.used + '/' + s.limit + ' 个分片';
+        }).join('\n');
+      }
+      $('quotaStat').textContent = txt;
     }).catch(function () { /* 忽略 */ });
   }
 
@@ -641,20 +668,25 @@
       }).catch(fail);
     }
 
-    var totalParts = Math.ceil(file.size / PART_SIZE);
+    var partSize = pickPartSize(file.size);
+    var totalParts = Math.ceil(file.size / partSize);
     var init;
     return api('/mp/init', { method: 'POST', json: { key: key, size: file.size, type: file.type || '', password: pass } })
       .then(function (j) {
         init = j;
         var next = 0;
         var finished = 0;
+        var sentBytes = 0;
+        var speed = 0;
+        var lastTs = Date.now();
+        var lastBytes = 0;
         var parts = new Array(totalParts);
 
         function workerLoop() {
           if (next >= totalParts) return Promise.resolve();
           var idx = next++;
-          var start = idx * PART_SIZE;
-          var end = Math.min(file.size, start + PART_SIZE);
+          var start = idx * partSize;
+          var end = Math.min(file.size, start + partSize);
           var blob = file.slice(start, end);
           var attempt = 0;
 
@@ -671,11 +703,21 @@
             }).then(function (j2) {
               parts[idx] = { partNumber: j2.partNumber || (idx + 1), etag: j2.etag };
               finished += 1;
-              var pct = Math.round(finished / totalParts * 100);
-              var sent = Math.round(file.size * finished / totalParts);
-              var sec = Math.max(1, (Date.now() - startTs) / 1000);
-              var speed = sent / sec;
-              setItemState(el, '上传中', 'run', pct, fmtSize(sent) + ' / ' + fmtSize(file.size) + ' · ' + fmtSize(speed) + '/s');
+              sentBytes += blob.size;
+              var now = Date.now();
+              var dt = (now - lastTs) / 1000;
+              if (dt >= 0.2) {
+                var inst = (sentBytes - lastBytes) / dt;
+                speed = speed ? speed * 0.65 + inst * 0.35 : inst;
+                lastTs = now;
+                lastBytes = sentBytes;
+              }
+              var pct = Math.round(sentBytes / file.size * 100);
+              var eta = speed > 0 ? (file.size - sentBytes) / speed : 0;
+              setItemState(el, '上传中', 'run', pct,
+                fmtSize(sentBytes) + ' / ' + fmtSize(file.size) + ' · ' + fmtSize(speed) + '/s' +
+                ' · 分片 ' + finished + '/' + totalParts +
+                (eta > 0 ? ' · 剩余 ' + Math.ceil(eta) + 's' : ''));
             }).catch(function (e) {
               attempt += 1;
               if (attempt >= 3) throw new Error('第 ' + (idx + 1) + ' 片失败：' + e.message);
