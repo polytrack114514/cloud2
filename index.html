@@ -132,6 +132,25 @@
   .btn.danger:hover { background: rgba(240,98,107,.1); border-color: var(--err); }
   .btn:disabled { opacity: .5; cursor: not-allowed; }
 
+  .safebar {
+    display: flex; gap: 9px; align-items: flex-start;
+    margin-bottom: 12px; padding: 10px 13px;
+    background: rgba(232, 163, 61, .08);
+    border: 1px solid rgba(232, 163, 61, .3);
+    border-radius: 10px; color: #e9c184;
+    font-size: 12.5px; line-height: 1.65;
+  }
+  .safebar svg {
+    width: 16px; height: 16px; flex: none; margin-top: 1px;
+    stroke: currentColor; fill: none; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  :root[data-theme="light"] .safebar {
+    background: rgba(192, 127, 24, .08);
+    border-color: rgba(192, 127, 24, .3);
+    color: #9a6700;
+  }
+
   .drop {
     border: 1.5px dashed var(--border-strong); border-radius: 12px;
     padding: 34px 20px; text-align: center; cursor: pointer;
@@ -283,6 +302,10 @@
         <input type="password" id="passInput" placeholder="上传口令" style="width:130px" autocomplete="off" />
         <button class="btn ghost sm" id="btnSavePass">保存口令</button>
       </div>
+    </div>
+    <div class="safebar">
+      <svg viewBox="0 0 24 24"><path d="M12 3l9 16H3z"/><path d="M12 9v4M12 16.5v.01"/></svg>
+      <div>文件保存在公开仓库，知道链接的人都能访问；请勿上传隐私、账号密码等敏感内容。40MB 以上的大文件请用本站，云盘1 更适合小文件。</div>
     </div>
     <div class="drop" id="drop">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
