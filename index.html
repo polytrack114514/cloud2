@@ -340,11 +340,7 @@
         <input type="text" id="searchInput" placeholder="全局搜索文件名 / 路径…" autocomplete="off" />
         <button class="btn sm" id="btnSearch">搜索</button>
       </div>
-      <select id="sortKey">
-        <option value="name">名称</option>
-        <option value="size">大小</option>
-        <option value="time">时间</option>
-      </select>
+      <span class="stat">按时间</span>
       <button class="btn sm ghost" id="btnSortDir" title="切换升降序">↑ 升序</button>
     </div>
 
@@ -408,8 +404,7 @@
   var folded = [];
   var entering = false;
 
-  var sortKey = 'name';
-  var sortDir = 1;
+  var sortDir = -1;
 
   var IMG_RE = /\.(jpe?g|png|gif|webp|svg|bmp|ico|avif)$/i;
   var VID_RE = /\.(mp4|webm|mov|mkv)$/i;
@@ -514,13 +509,8 @@
   function sorted(list, dirs) {
     var arr = list.slice();
     arr.sort(function (a, b) {
-      if (dirs) {
-        if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-      }
-      var r = 0;
-      if (sortKey === 'size') r = (a.size || 0) - (b.size || 0);
-      else if (sortKey === 'time') r = (Date.parse(a.time || 0) || 0) - (Date.parse(b.time || 0) || 0);
-      else r = String(a.name).localeCompare(String(b.name), 'zh-CN');
+      if (dirs && a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      var r = (Date.parse(a.time || 0) || 0) - (Date.parse(b.time || 0) || 0);
       if (r === 0) r = String(a.name).localeCompare(String(b.name), 'zh-CN');
       return r * sortDir;
     });
@@ -939,20 +929,14 @@
     var s = localStorage.getItem(SORT_KEY);
     if (s) {
       var p = s.split(':');
-      sortKey = p[0] || 'name';
       sortDir = p[1] === 'desc' ? -1 : 1;
     }
-    $('sortKey').value = sortKey;
+    localStorage.setItem(SORT_KEY, 'time:' + (sortDir === 1 ? 'asc' : 'desc'));
     $('btnSortDir').textContent = sortDir === 1 ? '↑ 升序' : '↓ 降序';
-    $('sortKey').addEventListener('change', function () {
-      sortKey = this.value;
-      localStorage.setItem(SORT_KEY, sortKey + ':' + (sortDir === 1 ? 'asc' : 'desc'));
-      renderList();
-    });
     $('btnSortDir').addEventListener('click', function () {
       sortDir = -sortDir;
       this.textContent = sortDir === 1 ? '↑ 升序' : '↓ 降序';
-      localStorage.setItem(SORT_KEY, sortKey + ':' + (sortDir === 1 ? 'asc' : 'desc'));
+      localStorage.setItem(SORT_KEY, 'time:' + (sortDir === 1 ? 'asc' : 'desc'));
       renderList();
     });
   }
