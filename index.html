@@ -809,7 +809,32 @@
     if (dest === null) return;
     var to = joinPath(dest.trim().replace(/^\/+|\/+$/g, ''), name);
     if (to === key) return toast('目标位置相同');
-    api('/move', { method: 'POST', json: { from: key, to: to, password: pass } })
+
+    api('/move/init', { method: 'POST', json: { from: key, to: to, password: pass } })
+      .then(function (init) {
+        var ns = (init && init.parts) || [];
+        var i = 0;
+        var BATCH = 6;
+        function copyNext() {
+          if (i >= ns.length) return Promise.resolve();
+          var chunk = ns.slice(i, i + BATCH);
+          i += BATCH;
+          return api('/move/part', { method: 'POST', json: { from: key, to: to, ns: chunk, password: pass } })
+            .then(copyNext);
+        }
+        return copyNext().then(function () {
+          var j = 0;
+          var DEL = 15;
+          function delNext() {
+            if (j >= ns.length) return Promise.resolve();
+            var chunk = ns.slice(j, j + DEL);
+            j += DEL;
+            return api('/move/finish', { method: 'POST', json: { from: key, ns: chunk, password: pass } })
+              .then(delNext);
+          }
+          return delNext();
+        });
+      })
       .then(function () { toast('已移动到 ' + (dest.trim() || '根目录')); load(); })
       .catch(function (e) { toast('移动失败：' + e.message, true); });
   }
